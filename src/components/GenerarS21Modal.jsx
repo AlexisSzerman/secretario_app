@@ -5,6 +5,41 @@ import { getMesNombre, getAnoServicioActual, getMesesAnoServicio } from '../util
 import jsPDF from 'jspdf'
 import JSZip from 'jszip'
 
+// Coordenadas en mm (hoja A4), medidas sobre /s21-template.png.
+// Para las X, (x, y) es el CENTRO de la casilla; marcarX() se ocupa de
+// centrar la letra. Para los textos, x es el borde izquierdo (o el centro
+// si se dibuja con align: 'center') e y es la línea base.
+const S21 = {
+  anoServicio: { x: 21, y: 66.5 },          // celda "Año de servicio" (centrado)
+  nombre: { x: 25, y: 27 },
+  nacimiento: { x: 50, y: 33 },
+  bautismo: { x: 45, y: 38.5 },
+  // Casillas de sexo / esperanza
+  hombre: { x: 137.4, y: 31.8 },
+  mujer: { x: 173.2, y: 31.8 },
+  otrasOvejas: { x: 137.4, y: 37.6 },
+  ungido: { x: 173.2, y: 37.6 },
+  // Casillas de privilegios (todas en la misma fila)
+  privilegiosY: 43.3,
+  anciano: 7.8,
+  siervoMinisterial: 30.3,
+  precursorRegular: 72.9,
+  precursorEspecial: 116.9,
+  misionero: 161.3,
+  // Tabla de meses
+  tabla: {
+    yPrimeraFila: 74.09,  // centro vertical de la casilla de Septiembre
+    altoFila: 6.983,      // separación real entre casillas
+    xParticipacion: 48.2,
+    xCursos: 73.15,
+    xAuxiliar: 98.0,
+    xHoras: 128,
+    xNotas: 147.5,
+    anchoNotas: 55
+  },
+  total: { x: 128, y: 159.6 }
+}
+
 export default function GenerarS21Modal({ publicadores, onClose }) {
   const [modo, setModo] = useState('individual') // 'individual' o 'todos'
   const [publicadorSeleccionado, setPublicadorSeleccionado] = useState('')
@@ -12,7 +47,7 @@ export default function GenerarS21Modal({ publicadores, onClose }) {
   const [generando, setGenerando] = useState(false)
   const [progreso, setProgreso] = useState({ actual: 0, total: 0, etapa: '' })
 
-const anoActual = getAnoServicioActual()
+  const anoActual = getAnoServicioActual()
 
   const construirAnoServicio = (offset) => {
     const anoInicio = anoActual.inicio.ano - offset
@@ -43,6 +78,23 @@ const anoActual = getAnoServicioActual()
     if (!fechaStr) return ''
     const [ano, mes, dia] = fechaStr.split('-')
     return `${dia}/${mes}/${ano}`
+  }
+
+  // El año de servicio se nombra por el año en que TERMINA:
+  // septiembre 2026 - agosto 2027 = año de servicio 2027.
+  const obtenerAnoServicioTarjeta = (anoServicio) => {
+    const anoFin = anoServicio?.fin?.ano
+    if (anoFin) return anoFin
+    // Respaldo por si "fin.ano" no viniera definido
+    return anoServicio.inicio.ano + 1
+  }
+
+  // Dibuja una X centrada en (cx, cy), que es el centro de la casilla.
+  // En jsPDF "y" es la línea base, así que se baja media altura de mayúscula
+  // (a 9 pt la altura de mayúscula es ~2,3 mm).
+  const marcarX = (doc, cx, cy) => {
+    doc.setFontSize(9)
+    doc.text('X', cx, cy + 1.15, { align: 'center' })
   }
 
   // Carga la imagen de template UNA sola vez, y la convierte a JPEG
@@ -90,38 +142,53 @@ const anoActual = getAnoServicioActual()
     doc.setFontSize(9)
 
     // ======================
+    // AÑO DE SERVICIO
+    // ======================
+    // El template trae la celda vacía: el año se dibuja desde acá.
+    doc.setFont('helvetica', 'bold')
+    doc.setFontSize(10)
+    doc.text(
+      String(obtenerAnoServicioTarjeta(anoServicio)),
+      S21.anoServicio.x,
+      S21.anoServicio.y,
+      { align: 'center' }
+    )
+    doc.setFont('helvetica', 'normal')
+    doc.setFontSize(9)
+
+    // ======================
     // DATOS PERSONALES
     // ======================
 
     // Nombre
     if (publicador) {
-      doc.text(`${publicador.apellido}, ${publicador.nombre}`, 25, 27)
+      doc.text(`${publicador.apellido}, ${publicador.nombre}`, S21.nombre.x, S21.nombre.y)
     }
 
     // Fecha nacimiento
     if (publicador.fecha_nacimiento) {
-      doc.text(formatearFechaSinTZ(publicador.fecha_nacimiento), 50, 33)
+      doc.text(formatearFechaSinTZ(publicador.fecha_nacimiento), S21.nacimiento.x, S21.nacimiento.y)
     }
 
     // Sexo
     if (publicador.sexo === 'Hombre') {
-      doc.text('X', 136.5, 33)
+      marcarX(doc, S21.hombre.x, S21.hombre.y)
     }
     if (publicador.sexo === 'Mujer') {
-      doc.text('X', 172, 33)
+      marcarX(doc, S21.mujer.x, S21.mujer.y)
     }
 
     // Bautismo
     if (publicador.fecha_bautismo) {
-      doc.text(formatearFechaSinTZ(publicador.fecha_bautismo), 45, 38.5)
+      doc.text(formatearFechaSinTZ(publicador.fecha_bautismo), S21.bautismo.x, S21.bautismo.y)
     }
 
     // Esperanza
     if (!publicador.esperanza || publicador.esperanza === 'Otras ovejas') {
-      doc.text('X', 136.5, 38.5)
+      marcarX(doc, S21.otrasOvejas.x, S21.otrasOvejas.y)
     }
     if (publicador.esperanza === 'Ungido') {
-      doc.text('X', 172, 38.5)
+      marcarX(doc, S21.ungido.x, S21.ungido.y)
     }
 
     // ======================
@@ -129,23 +196,23 @@ const anoActual = getAnoServicioActual()
     // ======================
 
     if (publicador.responsabilidad === 'Anciano') {
-      doc.text('X', 7, 44.5) 
+      marcarX(doc, S21.anciano, S21.privilegiosY)
     }
 
     if (publicador.responsabilidad === 'Siervo Ministerial') {
-      doc.text('X', 29, 44.5)
+      marcarX(doc, S21.siervoMinisterial, S21.privilegiosY)
     }
 
     if (publicador.tipo_servicio === 'Precursor Regular') {
-      doc.text('X', 72, 44.5)
+      marcarX(doc, S21.precursorRegular, S21.privilegiosY)
     }
 
     if (publicador.tipo_servicio === 'Precursor Especial') {
-      doc.text('X', 116, 44.5)
+      marcarX(doc, S21.precursorEspecial, S21.privilegiosY)
     }
 
     if (publicador.tipo_servicio === 'Misionero') {
-      doc.text('X', 162, 44.5)
+      marcarX(doc, S21.misionero, S21.privilegiosY)
     }
 
     // ======================
@@ -157,65 +224,69 @@ const anoActual = getAnoServicioActual()
       'Enero','Febrero','Marzo','Abril','Mayo','Junio','Julio','Agosto'
     ]
 
-    const col = {
-      part: 47,
-      cursos: 71.5,
-      aux: 97,
-      horas: 127,
-      obs: 147 
-    }
-
-    let y = 74
+    const t = S21.tabla
 
     let totalHoras = 0
     let totalCursos = 0
 
-    mesesOrden.forEach((mesNombre) => {
+    mesesOrden.forEach((mesNombre, i) => {
       const mesInfo = mesesAno.find(m => getMesNombre(m.mes) === mesNombre)
       const informe = mesInfo ? informesPorMes[mesInfo.mes] : null
 
+      // Centro vertical de la fila y línea base para texto de 9 pt
+      const yCentro = t.yPrimeraFila + i * t.altoFila
+      const yTexto = yCentro + 1.15
+
+      // Siempre se arranca cada fila con 9 pt (las notas pueden achicarlo)
+      doc.setFontSize(9)
+
       // Participación
       if (informe?.participo) {
-        doc.text('X', col.part, y)
+        marcarX(doc, t.xParticipacion, yCentro)
       }
 
       // Cursos
       if (informe?.cursos) {
-        doc.text(String(informe.cursos), col.cursos, y, { align: 'center' })
+        doc.text(String(informe.cursos), t.xCursos, yTexto, { align: 'center' })
         totalCursos += informe.cursos
       }
 
       // Auxiliar
       if (informe?.precursor_auxiliar) {
-        doc.text('X', col.aux, y)
+        marcarX(doc, t.xAuxiliar, yCentro)
       }
 
       // Horas
       if (informe?.horas) {
-        doc.text(String(informe.horas), col.horas, y, { align: 'center' })
+        doc.text(String(informe.horas), t.xHoras, yTexto, { align: 'center' })
         totalHoras += informe.horas
       }
 
       // Observaciones (nota del informe de este mes)
       if (informe?.notas && informe.notas.trim()) {
+        const nota = informe.notas.trim()
+        // Se achica la letra hasta que entre en la columna (mínimo 6 pt)
+        let tamano = 9
+        doc.setFontSize(tamano)
+        while (doc.getTextWidth(nota) > t.anchoNotas && tamano > 6) {
+          tamano -= 0.5
+          doc.setFontSize(tamano)
+        }
+        // Si aún así no entra, se corta en la primera línea
+        const lineas = doc.splitTextToSize(nota, t.anchoNotas)
+        doc.text(lineas[0], t.xNotas, yTexto)
         doc.setFontSize(9)
-        // Ancho acotado para que la nota no invada la columna siguiente ni se salga de la hoja
-        const notaCorta = doc.splitTextToSize(informe.notas.trim(), 75)
-        doc.text(notaCorta[0], col.obs, y)  // solo la primera línea, el renglón es angosto
-        doc.setFontSize(7)
       }
-
-      y += 7.2 
     })
 
     // ======================
     // TOTALES
     // ======================
 
-if (totalHoras > 0) {
-  doc.setFontSize(10)
-  doc.text(String(totalHoras), col.horas, y - 1, { align: 'center' })
-}
+    if (totalHoras > 0) {
+      doc.setFontSize(10)
+      doc.text(String(totalHoras), S21.total.x, S21.total.y, { align: 'center' })
+    }
 
     return doc
   }
